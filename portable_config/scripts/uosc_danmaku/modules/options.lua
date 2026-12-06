@@ -4,7 +4,7 @@ local opt = require("mp.options")
 -- .conf 不重复写这些默认值；如需手动覆盖，可以在 .conf 中显式添加同名键。
 DANMAKU_STYLE_DEFAULTS = {
     bold = true,
-    fontname = "Source Han Sans",
+    fontname = "Microsoft YaHei",
     fontsize = 55,
     outline = 1,
     shadow = 0,

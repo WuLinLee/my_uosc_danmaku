@@ -1245,6 +1245,8 @@ function convert_danmaku_to_ass_events(force)
         local event_fontsize = is_merged and math.max(1, math.floor(fontsize * font_scale + 0.5)) or fontsize
         local text = ass_escape(clean_text)
         -- ASS 字幕模式直接使用内联字号；叠加层模式由 event.font_size 处理，避免双重放大。
+        -- Font family is supplied by render.lua's ASS Style/Overlay prefix.
+        -- ASS mode carries merged size inline; Overlay mode carries it in event.font_size.
         local font_size_tag = (is_merged and options.render_mode == "ass")
             and string.format("{\\fs%d}", event_fontsize) or ""
 

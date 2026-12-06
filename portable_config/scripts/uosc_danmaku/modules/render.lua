@@ -20,6 +20,26 @@ local function is_ass_render_mode()
     return tostring(options.render_mode or "overlay") == "ass"
 end
 
+-- Font names enter both comma-delimited ASS style records and an ASS override tag.
+-- Strip separators/control characters and override delimiters before either use.
+local function safe_ass_fontname()
+    local raw = tostring(options.fontname or "")
+    local cleaned = {}
+    for i = 1, #raw do
+        local char = raw:sub(i, i)
+        local byte = raw:byte(i)
+        if byte >= 32 and byte ~= 127
+            and char ~= "," and char ~= "{" and char ~= "}" and char ~= "\\" then
+            cleaned[#cleaned + 1] = char
+        end
+    end
+    local value = table.concat(cleaned):match("^%s*(.-)%s*$")
+    if value == "" then
+        value = tostring(DANMAKU_STYLE_DEFAULTS and DANMAKU_STYLE_DEFAULTS.fontname or "Microsoft YaHei")
+    end
+    return value
+end
+
 local function get_ass_sub_path()
     if ass_sub_path then return ass_sub_path end
     local name = string.format("uosc-danmaku-%s.ass", PID or utils.getpid())
@@ -193,7 +213,7 @@ local function ass_render_signature(events)
         tostring(last.start_time or ""),
         tostring(last.end_time or ""),
         tostring(DELAY or 0),
-        tostring(options.fontname),
+        safe_ass_fontname(),
         tostring(options.fontsize),
         tostring(options.opacity),
         tostring(options.outline),
@@ -219,6 +239,7 @@ local function write_ass_file(path, events)
     local outline = tonumber(options.outline) or 1
     local shadow = tonumber(options.shadow) or 0
     local bold = options.bold and -1 or 0
+    local fontname = safe_ass_fontname()
 
     file:write("[Script Info]\n")
     file:write("ScriptType: v4.00+\n")
@@ -228,9 +249,9 @@ local function write_ass_file(path, events)
     file:write("ScaledBorderAndShadow: yes\n\n")
     file:write("[V4+ Styles]\n")
     file:write("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
-    file:write(string.format("Style: R2L,%s,%d,&H%sFFFFFF,&H%sFFFFFF,&H00000000,&H00000000,%d,0,0,0,100,100,0,0,1,%s,%s,8,0,0,0,1\n", options.fontname, fontsize, alpha, alpha, bold, outline, shadow))
-    file:write(string.format("Style: TOP,%s,%d,&H%sFFFFFF,&H%sFFFFFF,&H00000000,&H00000000,%d,0,0,0,100,100,0,0,1,%s,%s,8,0,0,0,1\n", options.fontname, fontsize, alpha, alpha, bold, outline, shadow))
-    file:write(string.format("Style: BTM,%s,%d,&H%sFFFFFF,&H%sFFFFFF,&H00000000,&H00000000,%d,0,0,0,100,100,0,0,1,%s,%s,2,0,0,0,1\n", options.fontname, fontsize, alpha, alpha, bold, outline, shadow))
+    file:write(string.format("Style: R2L,%s,%d,&H%sFFFFFF,&H%sFFFFFF,&H00000000,&H00000000,%d,0,0,0,100,100,0,0,1,%s,%s,8,0,0,0,1\n", fontname, fontsize, alpha, alpha, bold, outline, shadow))
+    file:write(string.format("Style: TOP,%s,%d,&H%sFFFFFF,&H%sFFFFFF,&H00000000,&H00000000,%d,0,0,0,100,100,0,0,1,%s,%s,8,0,0,0,1\n", fontname, fontsize, alpha, alpha, bold, outline, shadow))
+    file:write(string.format("Style: BTM,%s,%d,&H%sFFFFFF,&H%sFFFFFF,&H00000000,&H00000000,%d,0,0,0,100,100,0,0,1,%s,%s,2,0,0,0,1\n", fontname, fontsize, alpha, alpha, bold, outline, shadow))
     file:write("\n[Events]\n")
     file:write("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
 
@@ -342,17 +363,24 @@ function render(pos_arg)
         return
     end
 
-    local fontname = options.fontname
-    local fontsize = options.fontsize
+    local fontname = safe_ass_fontname()
+    local base_fontsize = tonumber(options.fontsize) or 55
+    local fontsize = base_fontsize
     local opacity = tonumber(options.opacity)
     local alpha = string.format("%02X", (1 - (opacity or 0)) * 255)
+
+    local function make_overlay_ass_prefix(event_fontsize)
+        return string.format("{\\rDefault\\fn%s\\fs%d\\c&HFFFFFF&\\alpha&H%s\\bord%s\\shad%s\\b%s\\q2}",
+            fontname, event_fontsize, alpha, options.outline, options.shadow, options.bold and "1" or "0")
+    end
 
     local width, height = 1920, 1080
     local ratio = osd_width / osd_height
     if width / height < ratio then
         height = width / ratio
-        fontsize = options.fontsize - ratio * 2
+        fontsize = base_fontsize - ratio * 2
     end
+    local default_ass_prefix = make_overlay_ass_prefix(fontsize)
 
     local ass_events_low = {}
     local ass_events_high = {}
@@ -363,9 +391,6 @@ function render(pos_arg)
     local lo = binary_search(events, window_start, function(item) return item.start_time end)
 
     local re_entity = "&#%d+;"
-    local re_fs = "\\fs(%d+)"
-    local ass_prefix = string.format("{\\rDefault\\fn%s\\fs%d\\c&HFFFFFF&\\alpha&H%s\\bord%s\\shad%s\\b%s\\q2}",
-        fontname, fontsize, alpha, options.outline, options.shadow, options.bold and "1" or "0")
 
     for i = lo, #events do
         local event = events[i]
@@ -378,15 +403,22 @@ function render(pos_arg)
                 text = text:gsub(re_entity, "")
             end
 
-            if text and text:match(re_fs) then
-                text = text:gsub(re_fs, function(size)
-                    local n = tonumber(size) or 0
-                    return string.format("\\fs%d", math.floor(n * 1.5))
-                end)
+            -- Overlay 模式不读取 ASS 内联字号标签；合并弹幕字号由 event.font_size 单独传递。
+            -- ASS 模式的内联 \\fs 标签仅由 parse.lua 生成，避免 Overlay 再次放大。
+            local event_fontsize = tonumber(event.font_size)
+            if not event_fontsize or event_fontsize <= 0 then
+                event_fontsize = fontsize
+            else
+                -- parse.lua stores merged size relative to options.fontsize; apply
+                -- the same ultrawide adjustment used for the base Overlay font.
+                local merge_scale = event_fontsize / base_fontsize
+                event_fontsize = math.max(1, math.floor(fontsize * merge_scale + 0.5))
             end
 
             -- 构建 ASS 字符串
-            local ass_text = text and (ass_prefix .. text)
+            local event_ass_prefix = event_fontsize == fontsize
+                and default_ass_prefix or make_overlay_ass_prefix(event_fontsize)
+            local ass_text = text and (event_ass_prefix .. text)
             if ass_text then
                 if event.layer == nil or tonumber(event.layer) == 0 then
                     table.insert(ass_events_low, ass_text)
@@ -590,6 +622,22 @@ mp.register_event('playback-restart', function(event)
         and not ass_reload_pending
     then
         render()
+    end
+end)
+
+-- main.lua has no end-file handler for the secondary ASS track. Keep this
+-- cleanup local to the patch and idempotent with the existing on_unload hook.
+mp.register_event("end-file", function()
+    stop_time_observer()
+    overlay_low:remove()
+    overlay_high:remove()
+    if ass_sub_id or saved_secondary_state or ass_reload_pending
+        or (ass_sub_path and find_sub_track_id_by_path(ass_sub_path)) then
+        remove_ass_subtitle(true)
+    else
+        ass_loaded_path = nil
+        ass_loaded_signature = nil
+        ass_reload_pending = false
     end
 end)
 
