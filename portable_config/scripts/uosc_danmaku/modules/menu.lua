@@ -723,7 +723,17 @@ end
 local read_managed_blacklist
 local open_managed_blacklist_menu
 
+local font_presets = {
+    "Microsoft YaHei",
+    "SimHei",
+    "LXGW WenKai Mono",
+    "LXGW WenKai Mono Lite",
+    "Source Han Sans",
+    "sans-serif",
+}
+
 local function style_hint(key)
+    if key == "fontname" then return tostring(options.fontname or "") end
     if key == "bold" then return options.bold and "true" or "false" end
     if key == "density" then return tostring(tonumber(options.density) or 100) .. " / 100" end
     if key == "row_spacing" then return string.format("%.1fx", tonumber(options.row_spacing) or 1.2) end
@@ -764,6 +774,8 @@ local function settings_equal(key, a, b)
 end
 
 local menu_items_config = {
+    fontname = { title = "字体", hint = style_hint("fontname"), original = options.fontname,
+        choices = font_presets, footnote = "输入 1-6 选择预设，或输入字体名称；输入 y/cycle 切换下一个预设" },
     bold = { title = "粗体", hint = options.bold and "true" or "false", original = options.bold,
         choices = {"false", "true"}, footnote = "输入 true / false，也可输入 y 切换" },
     fontsize = { title = "大小", hint = options.fontsize, original = options.fontsize,
@@ -798,7 +810,7 @@ local menu_items_config = {
         footnote = "管理菜单维护的屏蔽词；每行一条 Lua pattern" },
 }
 local ordered_keys = {
-    "bold", "fontsize", "outline", "shadow", "scrolltime", "opacity", "displayarea", "live_fps_mode",
+    "fontname", "bold", "fontsize", "outline", "shadow", "scrolltime", "opacity", "displayarea", "live_fps_mode",
     "density", "row_spacing", "balanced_lanes", "merge_tolerance", "max_screen_danmaku",
     "merge_without_style", "blacklist_enabled", "blacklist_manager",
 }
@@ -838,6 +850,43 @@ local function set_boolean_setting(key, value)
     refresh_style_hints()
     refresh_style_setting()
     return true
+end
+
+local function set_fontname_value(value)
+    local normalized = tostring(value or ""):gsub("^%s*(.-)%s*$", "%1")
+    local lowered = normalized:lower()
+    if lowered == "y" or lowered == "cycle" or lowered == "next" or lowered == "toggle" then
+        local current_index = 0
+        for index, preset in ipairs(font_presets) do
+            if preset == options.fontname then current_index = index; break end
+        end
+        normalized = font_presets[(current_index % #font_presets) + 1]
+    else
+        local preset_index = tonumber(normalized)
+        if preset_index and preset_index == math.floor(preset_index)
+            and preset_index >= 1 and preset_index <= #font_presets then
+            normalized = font_presets[preset_index]
+        end
+    end
+
+    if normalized == "" or #normalized > 128
+        or normalized:find(",", 1, true) or normalized:find("{", 1, true)
+        or normalized:find("}", 1, true) or normalized:find("\\", 1, true) then
+        return false
+    end
+    for i = 1, #normalized do
+        local byte = normalized:byte(i)
+        if byte == 0 or byte < 32 or byte == 127 then return false end
+    end
+
+    options.fontname = normalized
+    refresh_style_hints()
+    refresh_style_setting()
+    return true
+end
+
+local function cycle_fontname()
+    return set_fontname_value("cycle")
 end
 
 function open_style_menu_get(query, indicator)
@@ -914,6 +963,12 @@ function open_style_menu_get(query, indicator)
         submit = function(text)
             if select_query == nil then return end
             text = tostring(text or ""):gsub("^%s*(.-)%s*$", "%1")
+            if select_query == "fontname" and text == "" then
+                input.terminate()
+                cycle_fontname()
+                open_style_menu_get(select_query, "refresh")
+                return
+            end
             if text == "" then return end
             if text == "\\r" then
                 input.terminate()
@@ -1668,6 +1723,9 @@ mp.register_script_message("setup-danmaku-style", function(query, text)
         end
         if key == "blacklist_manager" then
             if open_managed_blacklist_menu then open_managed_blacklist_menu() end
+        elseif key == "fontname" then
+            cycle_fontname()
+            open_style_menu(key, "refresh")
         elseif key == "bold" then
             set_bold_value("toggle")
             open_style_menu(key, "refresh")
@@ -1698,6 +1756,10 @@ mp.register_script_message("setup-danmaku-style", function(query, text)
 
     if key == "blacklist_manager" then
         if open_managed_blacklist_menu then open_managed_blacklist_menu() end
+        return
+    elseif key == "fontname" then
+        if set_fontname_value(value) then open_style_menu(key, "refresh")
+        else open_style_menu(key, "error") end
         return
     elseif key == "bold" then
         if set_bold_value(value) then open_style_menu(key, "refresh")

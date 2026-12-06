@@ -50,12 +50,27 @@ local function is_finite_number(value)
     return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
 end
 
+local function is_valid_fontname(value)
+    if type(value) ~= "string" then return false end
+    local trimmed = value:match("^%s*(.-)%s*$")
+    if not trimmed or trimmed == "" or #trimmed > 128 then return false end
+    if value:find(",", 1, true) or value:find("{", 1, true)
+        or value:find("}", 1, true) or value:find("\\", 1, true) then
+        return false
+    end
+    for i = 1, #value do
+        local byte = value:byte(i)
+        if byte == 0 or byte < 32 or byte == 127 then return false end
+    end
+    return true
+end
+
 local function valid_style_value(key, value)
     if key == "bold" or key == "merge_without_style" or key == "blacklist_enabled" or key == "balanced_lanes" then
         return type(value) == "boolean"
     end
     if key == "fontname" then
-        return type(value) == "string" and #value > 0 and #value <= 256 and not value:match("[%z\r\n]")
+        return is_valid_fontname(value)
     end
     if key == "live_fps_mode" then
         return type(value) == "string" and LIVE_FPS_MODES[value] == true
@@ -87,18 +102,42 @@ end
 
 local function normalized_style_value(key, value)
     if key == "bold" then return value == true end
-    if key == "fontname" or key == "live_fps_mode"
+    if key == "fontname" then return value:match("^%s*(.-)%s*$") end
+    if key == "live_fps_mode"
         or key == "merge_without_style" or key == "blacklist_enabled" or key == "balanced_lanes" then
         return value
     end
     return tonumber(value)
 end
 
+local function ensure_base_fontname()
+    local base_fontname = STYLE_BASE_DEFAULTS.fontname
+    if not is_valid_fontname(base_fontname) then
+        base_fontname = STYLE_DEFAULTS.fontname
+    end
+    if not is_valid_fontname(base_fontname) then
+        base_fontname = "Microsoft YaHei"
+    end
+    STYLE_BASE_DEFAULTS.fontname = base_fontname
+    if not is_valid_fontname(options.fontname) then
+        options.fontname = base_fontname
+    end
+end
+
+local function log_style_source(source)
+    msg.info(string.format(
+        "[uosc_danmaku style] %s; fontname=%s; render_mode=%s",
+        tostring(source), tostring(options.fontname), tostring(options.render_mode or "overlay")
+    ))
+end
+
 function load_danmaku_style_defaults()
+    ensure_base_fontname()
     local path = style_path()
     local file = io.open(path, "r")
     if not file then
         publish_style_state("missing")
+        log_style_source("样式 JSON 不可读取（文件不存在或无法打开），使用 .conf / options.lua 基准值")
         return false
     end
     local content = file:read("*a")
@@ -107,16 +146,25 @@ function load_danmaku_style_defaults()
     if type(decoded) ~= "table" then
         msg.warn("danmaku style defaults ignored: invalid JSON")
         publish_style_state("invalid")
+        log_style_source("样式 JSON 无效，已忽略并使用 .conf / options.lua 基准值")
         return false
     end
 
+    local invalid_fontname = false
     for _, key in ipairs(STYLE_KEYS) do
         local value = decoded[key]
         if value ~= nil and valid_style_value(key, value) then
             options[key] = normalized_style_value(key, value)
+        elseif key == "fontname" and value ~= nil then
+            options.fontname = STYLE_BASE_DEFAULTS.fontname
+            invalid_fontname = true
+            msg.warn("danmaku style defaults ignored invalid fontname; restored .conf/options.lua baseline")
         end
     end
     publish_style_state("loaded")
+    log_style_source(invalid_fontname
+        and "已加载样式 JSON（非法 fontname 已回退到 .conf / options.lua）"
+        or "已加载样式 JSON（有效字段优先于 .conf / options.lua）")
     return true
 end
 

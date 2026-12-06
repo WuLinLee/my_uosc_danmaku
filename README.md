@@ -68,9 +68,10 @@
 
 ### 配置文件合并
 
-- **`uosc_danmaku.conf`**：本仓库只显式设置以下 4 项。若你已有同名文件，请保留自己的其他设置，将需要的键合并进去，并避免同一个键重复定义。
+- **`uosc_danmaku.conf`**：本仓库显式设置以下 5 项。若你已有同名文件，请保留自己的其他设置，将需要的键合并进去，并避免同一个键重复定义。
 
   ```ini
+  fontname=Microsoft YaHei
   autoload_for_url=yes
   render_mode=ass
   vf_fps=yes
@@ -87,6 +88,18 @@
 
 复制完成后重启 mpv，使脚本和配置重新加载。打开「弹幕设置」总菜单，再进入「弹幕样式」即可查看设置。
 
+### 与 luoxue03/mpv-lazy-2026-custom 的兼容边界
+
+本补丁只覆盖五个 `uosc_danmaku/modules/*.lua` 模块和两个脚本配置，不替换或修改上游 `main.lua`、`modules/live.lua`，也不接管它们的加载、网络请求或直播输入协议。
+
+已对照 `luoxue03/mpv-lazy-2026-custom` 的 `main.lua` 与 `modules/live.lua` 当前版本核对接口：
+- `main.lua` 的加载顺序为 `options → style → utils → parse → live → guess → render → menu`，满足本补丁模块的初始化顺序和全局依赖。
+- `main.lua` 继续提供 `DANMAKU`、`COMMENTS`、`ENABLED`、`DELAY`、`PID`、`DANMAKU_PATH` 等全局状态，以及 `load_danmaku`、`show_loaded`、`hide_danmaku_func` 等调用接口。
+- `modules/live.lua` 通过 `build_live_ass_events(items)` 生成实时事件，再调用 `render()`；样式变更仍经 `refresh_live_danmaku_style()` 延迟刷新。本补丁保留这些函数签名和数据结构，不修改直播协议。
+- 上游 `main.lua` 没有注册 ASS 副字幕轨的 `end-file` 清理；本补丁仅在自己的 `render.lua` 增加清理监听，并与既有 `on_unload` 清理保持幂等。
+
+ASS 模式仍由 `render.lua` 写入临时 ASS 文件并挂载为 `secondary-sid`，保留加载前的次字幕状态并恢复主字幕 `sid`；Overlay 模式继续使用原有 `overlay_low` / `overlay_high`。字体名统一由渲染层安全处理，`parse.lua` 不把字体族写入弹幕事件文本。
+
 ## 菜单入口与设置项
 
 使用 uosc 时，控制栏中的「弹幕设置」按钮会打开插件总菜单；选择「弹幕样式」进入统一设置页。菜单修改会立即作用于当前播放，只有执行底部的保存动作才会写入跨进程 JSON。
@@ -95,6 +108,7 @@
 
 | 菜单项目 | 可设置范围 / 选项 | 代码默认值 | 说明 |
 | --- | --- | --- | --- |
+| 字体 | Microsoft YaHei、SimHei、LXGW WenKai Mono、LXGW WenKai Mono Lite、Source Han Sans、sans-serif；也可输入自定义名称 | `Microsoft YaHei` | 点击字体项循环预设；控制台可输入 1–6、字体名或 y/cycle |
 | 粗体 | `false` / `true` | `true` | 切换字体粗体 |
 | 大小 | 1–500 | `55` | 弹幕字号 |
 | 描边 | 0–4 | `1` | 字体描边 |
@@ -114,7 +128,8 @@
 
 补充说明：
 
-- 默认字体名为 `Source Han Sans`，但字体名称没有单独的菜单项目；需要更换时，可在 `uosc_danmaku.conf` 中显式设置 `fontname=字体名`。系统需安装对应字体。
+- 默认字体名为 `Microsoft YaHei`，并可在「弹幕样式」菜单的「字体」项目中循环切换预设，也可以输入自定义字体名。控制台菜单支持输入 1–6 选预设，或输入 `y` / `cycle` 切换下一个预设。
+- `Microsoft YaHei` 是常见 Windows 系统字体，但精简系统或自定义 Windows 镜像仍可能缺少它；如需使用 `Source Han Sans` 等外部字体，必须先安装到 Windows 系统字体库或放入 `portable_config/fonts/`。当前 `flash-font-ass` 只处理主字幕轨，不能据此假定它会自动扫描 uosc_danmaku 使用的 `secondary-sid` 弹幕轨。
 - 固定在顶部或底部的弹幕默认显示时长为 5 秒（脚本选项 `fixtime`）；样式菜单中的「速度」调整的是滚动弹幕的 `scrolltime`。
 - `displayarea` 的有效设置范围为 0–1。布局计算会至少保留一行字号高度，因此设为 0 并不等于彻底关闭弹幕显示。
 - 若用户在 `.conf` 中显式设置某个样式键，该值会成为清除 JSON 后恢复的基准；未显式覆盖的项目使用上表的代码默认值。
@@ -132,6 +147,8 @@
 ### 启动时的优先级
 
 脚本先读取 `uosc_danmaku.conf` 和命令行选项，再加载 JSON。对于 JSON 中存在且通过校验的字段，JSON 值优先。因此优先级为：
+
+启动日志会明确输出样式 JSON 是否成功加载，以及最终生效的 `fontname` 和 `render_mode`。旧 JSON 中仍然有效的字体/字号等设置会继续覆盖新 `.conf`；这是为了保留用户主动保存的持久化设置，不会静默迁移或擅自删除旧文件。若日志显示加载了旧字体，可在菜单切换并保存，或使用菜单底部的清除动作恢复当前 `.conf` / 代码基准值。非法或空的 `fontname` 不会覆盖基准字体。
 
 ```text
 有效的 uosc_danmaku_style.json
@@ -277,7 +294,7 @@ JSON 中缺失或无效的字段不会覆盖当前基础值。样式默认值集
 
 智能密度算法是面向 LuaJIT 的适配实现，不是浏览器版算法的完整逐字节等价移植，也不执行完整 Unicode NFKC 规范化。
 
-本 README 根据仓库当前的 5 个 Lua 模块和 2 个配置文件核对整理；此处没有启动真实 mpv/uosc 环境进行播放验证。更新后请在自己的环境中检查菜单操作、弹幕显示、直播刷新、控制栏按钮及 mpv 日志。
+本 README 根据仓库当前的 5 个 Lua 模块和 2 个配置文件核对整理。此次兼容性核对读取了 `luoxue03/mpv-lazy-2026-custom` 的 `main.lua` 与 `modules/live.lua`，但没有启动真实 mpv/uosc 环境进行播放验证。更新后请在自己的环境中检查字体实际匹配、菜单操作、ASS 主/次字幕轨恢复、Overlay/ASS 合并字号、直播刷新、控制栏按钮及 mpv 日志。
 
 ## 许可证
 
