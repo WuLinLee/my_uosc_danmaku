@@ -364,7 +364,8 @@ function render(pos_arg)
     end
 
     local fontname = safe_ass_fontname()
-    local fontsize = options.fontsize
+    local base_fontsize = tonumber(options.fontsize) or 55
+    local fontsize = base_fontsize
     local opacity = tonumber(options.opacity)
     local alpha = string.format("%02X", (1 - (opacity or 0)) * 255)
 
@@ -373,14 +374,13 @@ function render(pos_arg)
             fontname, event_fontsize, alpha, options.outline, options.shadow, options.bold and "1" or "0")
     end
 
-    local default_ass_prefix = make_overlay_ass_prefix(fontsize)
-
     local width, height = 1920, 1080
     local ratio = osd_width / osd_height
     if width / height < ratio then
         height = width / ratio
-        fontsize = options.fontsize - ratio * 2
+        fontsize = base_fontsize - ratio * 2
     end
+    local default_ass_prefix = make_overlay_ass_prefix(fontsize)
 
     local ass_events_low = {}
     local ass_events_high = {}
@@ -408,6 +408,11 @@ function render(pos_arg)
             local event_fontsize = tonumber(event.font_size)
             if not event_fontsize or event_fontsize <= 0 then
                 event_fontsize = fontsize
+            else
+                -- parse.lua stores merged size relative to options.fontsize; apply
+                -- the same ultrawide adjustment used for the base Overlay font.
+                local merge_scale = event_fontsize / base_fontsize
+                event_fontsize = math.max(1, math.floor(fontsize * merge_scale + 0.5))
             end
 
             -- 构建 ASS 字符串
