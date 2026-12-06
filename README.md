@@ -9,6 +9,7 @@
 - [仓库内容](#仓库内容)
 - [前置条件](#前置条件)
 - [安装与更新](#安装与更新)
+- [与 luoxue03/mpv-lazy-2026-custom 的兼容边界](#与-luoxue03mpv-lazy-2026-custom-的兼容边界)
 - [菜单入口与设置项](#菜单入口与设置项)
 - [设置保存、加载与重置](#设置保存加载与重置)
 - [布局与智能密度](#布局与智能密度)
@@ -96,7 +97,7 @@
 - `main.lua` 的加载顺序为 `options → style → utils → parse → live → guess → render → menu`，满足本补丁模块的初始化顺序和全局依赖。
 - `main.lua` 继续提供 `DANMAKU`、`COMMENTS`、`ENABLED`、`DELAY`、`PID`、`DANMAKU_PATH` 等全局状态，以及 `load_danmaku`、`show_loaded`、`hide_danmaku_func` 等调用接口。
 - `modules/live.lua` 通过 `build_live_ass_events(items)` 生成实时事件，再调用 `render()`；样式变更仍经 `refresh_live_danmaku_style()` 延迟刷新。本补丁保留这些函数签名和数据结构，不修改直播协议。
-- 上游 `main.lua` 没有注册 ASS 副字幕轨的 `end-file` 清理；本补丁仅在自己的 `render.lua` 增加清理监听，并与既有 `on_unload` 清理保持幂等。
+- 上游 `main.lua` 没有注册 ASS 副字幕轨的 `end-file` 清理；`modules/live.lua` 自己的 `end-file` 回调只负责停止直播弹幕。本补丁在自己的 `render.lua` 增加 ASS 副字幕轨清理监听，并与既有 `on_unload` 清理保持幂等。
 
 ASS 模式仍由 `render.lua` 写入临时 ASS 文件并挂载为 `secondary-sid`，保留加载前的次字幕状态并恢复主字幕 `sid`；Overlay 模式继续使用原有 `overlay_low` / `overlay_high`。字体名统一由渲染层安全处理，`parse.lua` 不把字体族写入弹幕事件文本。
 
