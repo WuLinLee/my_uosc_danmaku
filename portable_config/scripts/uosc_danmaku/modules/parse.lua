@@ -521,6 +521,28 @@ local function density_clamp(value, lower, upper)
     return math.max(lower, math.min(upper, value))
 end
 
+local function danmaku_row_height(font_size, row_spacing)
+    local safe_font_size = math.max(1, tonumber(font_size) or 1)
+    local spacing = tonumber(row_spacing) or tonumber(options.row_spacing) or 1.2
+    spacing = math.max(1.0, math.min(2.0, spacing))
+    return math.max(1, math.floor(safe_font_size * spacing + 0.5))
+end
+
+local function danmaku_row_count(res_y, font_size, row_spacing)
+    local row_height = danmaku_row_height(font_size, row_spacing)
+    return math.max(1, math.floor((tonumber(res_y) or row_height) / row_height))
+end
+
+-- 与 DanmakuArray 使用相同的轨道计算，使密度容量以显示区域实际可容纳的轨道数为准。
+local function danmaku_visible_row_ratio(res_y, font_size, row_spacing, displayarea)
+    local resolution_y = tonumber(res_y) or 1080
+    local full_rows = danmaku_row_count(resolution_y, font_size, row_spacing)
+    local layout_res_y = math.floor(resolution_y * (tonumber(displayarea) or 1.0))
+    layout_res_y = math.max(tonumber(font_size) or 1, math.min(resolution_y, layout_res_y))
+    local visible_rows = danmaku_row_count(layout_res_y, font_size, row_spacing)
+    return math.min(1, visible_rows / full_rows)
+end
+
 local function density_chars(text)
     local chars = {}
     -- LuaJIT 没有统一可用的 Unicode 字符迭代器；按 UTF-8 首字节拆分，兼容中日韩文字。
@@ -654,7 +676,7 @@ local function density_mode(danmaku)
     return "rtl"
 end
 
-local function apply_smart_density(items, font_size, scroll_time, area_ratio)
+local function apply_smart_density(items, font_size, scroll_time, displayarea, row_spacing, resolution_y)
     local density = density_clamp(tonumber(options.density) or 100, 0, 100)
     if density >= 100 or #items < 2 then return items end
 
@@ -701,9 +723,9 @@ local function apply_smart_density(items, font_size, scroll_time, area_ratio)
     end
 
     local half_window = math.max(0.75, (tonumber(scroll_time) or 15) / 2)
-    local area_factor = density_clamp((tonumber(area_ratio) or 0.8) / 0.8, 0.4, 1.3)
+    local capacity_ratio = danmaku_visible_row_ratio(resolution_y, font_size, row_spacing, displayarea)
     local density_ratio = density / 100
-    local base_budget = (8 + math.pow(density_ratio, 1.4) * 42) * area_factor
+    local base_budget = (8 + math.pow(density_ratio, 1.4) * 42) * capacity_ratio
     local budget = base_budget * (0.5 + 0.5 * density_ratio)
     local dropped = {}
     local left, right = 1, 1
@@ -864,14 +886,12 @@ DanmakuArray.__index = DanmakuArray
 
 function DanmakuArray:new(res_x, res_y, font_size, row_spacing)
     local safe_font_size = math.max(1, tonumber(font_size) or 1)
-    local spacing = tonumber(row_spacing) or tonumber(options.row_spacing) or 1.2
-    spacing = math.max(1.0, math.min(2.0, spacing))
-    local row_height = math.max(1, math.floor(safe_font_size * spacing + 0.5))
+    local row_height = danmaku_row_height(safe_font_size, row_spacing)
     local obj = {
         solution_y = res_y,
         font_size = safe_font_size,
         row_height = row_height,
-        rows = math.max(1, math.floor((tonumber(res_y) or row_height) / row_height)),
+        rows = danmaku_row_count(res_y, safe_font_size, row_spacing),
         time_length_array = {},
         -- 平衡分配时用于打破对称轨道的平局，避免持续偏向上侧。
         next_side = -1,
@@ -1214,7 +1234,9 @@ function convert_danmaku_to_ass_events(force)
         end
     end
 
-    pre_events = apply_smart_density(pre_events, fontsize, scrolltime, tonumber(options.displayarea) or 1.0)
+    pre_events = apply_smart_density(
+        pre_events, fontsize, scrolltime, tonumber(options.displayarea) or 1.0, row_spacing, res_y
+    )
 
     if options.max_screen_danmaku > 0 then
         pre_events = limit_danmaku(pre_events, options.max_screen_danmaku)
@@ -1335,7 +1357,9 @@ function build_live_ass_events(danmakus)
             density_input[#density_input + 1] = d
         end
     end
-    density_input = apply_smart_density(density_input, fontsize, scrolltime, tonumber(options.displayarea) or 1.0)
+    density_input = apply_smart_density(
+        density_input, fontsize, scrolltime, tonumber(options.displayarea) or 1.0, row_spacing, res_y
+    )
 
     for _, d in ipairs(density_input) do
         if type(d.time) == "number" and type(d.text) == "string" then
