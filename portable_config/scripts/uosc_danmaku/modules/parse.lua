@@ -258,14 +258,18 @@ end
 -- 不会覆盖用户已有的 blacklist_path 配置。
 function reload_danmaku_blacklist()
     local combined, seen_paths = {}, {}
-    local paths = {
-        expand_configured_path(options.blacklist_path),
-        expand_configured_path(options.blacklist_menu_path),
-    }
+    local paths = {}
+    local external_path = expand_configured_path(options.blacklist_path)
+    if external_path then paths[#paths + 1] = external_path end
+    local menu_path = expand_configured_path(options.blacklist_menu_path)
+    if menu_path then paths[#paths + 1] = menu_path end
     for _, path in ipairs(paths) do
         if path and not seen_paths[path] then
             seen_paths[path] = true
             local loaded = load_blacklist_patterns(path)
+            msg.verbose(string.format(
+                "[danmaku blacklist] path=%s raw=%d", tostring(path), #loaded
+            ))
             for _, pattern in ipairs(loaded) do
                 combined[#combined + 1] = pattern
             end
@@ -274,6 +278,11 @@ function reload_danmaku_blacklist()
     black_patterns = combined
     black_pattern_entries = prepare_blacklist_entries(black_patterns)
     msg.info("弹幕屏蔽规则已加载：" .. tostring(#black_patterns) .. " 条")
+    msg.verbose(string.format(
+        "[danmaku blacklist] menu_path=%s enabled=%s effective=%d",
+        tostring(options.blacklist_menu_path), tostring(options.blacklist_enabled ~= false),
+        #black_pattern_entries
+    ))
     return #black_patterns
 end
 
