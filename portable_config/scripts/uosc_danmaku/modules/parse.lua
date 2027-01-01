@@ -399,8 +399,8 @@ local function limit_danmaku(danmakus, limit)
     return result
 end
 
--- 智能密度过滤（移植 Danmaku Anywhere 的软预算/信息量优先思路）
--- 密度 100 完全不筛选；低密度会优先丢弃局部拥挤区域中信息量较低的弹幕。
+-- 智能密度过滤：按实际显示时长和预计文字宽度做顺序准入。
+-- 密度 100 完全跳过；其余值把可用区域折算成同时显示的宽度容量。
 local function density_clamp(value, lower, upper)
     return math.max(lower, math.min(upper, value))
 end
@@ -418,173 +418,54 @@ local function danmaku_row_count(res_y, font_size, row_spacing)
 end
 
 -- 与 DanmakuArray 使用相同的轨道计算，使密度容量以显示区域实际可容纳的轨道数为准。
-local function danmaku_visible_row_ratio(res_y, font_size, row_spacing, displayarea)
+local function danmaku_visible_row_count(res_y, font_size, row_spacing, displayarea)
     local resolution_y = tonumber(res_y) or 1080
-    local full_rows = danmaku_row_count(resolution_y, font_size, row_spacing)
     local layout_res_y = math.floor(resolution_y * (tonumber(displayarea) or 1.0))
     layout_res_y = math.max(tonumber(font_size) or 1, math.min(resolution_y, layout_res_y))
-    local visible_rows = danmaku_row_count(layout_res_y, font_size, row_spacing)
-    return math.min(1, visible_rows / full_rows)
+    return danmaku_row_count(layout_res_y, font_size, row_spacing)
 end
 
-local function density_chars(text)
-    local chars = {}
-    -- LuaJIT 没有统一可用的 Unicode 字符迭代器；按 UTF-8 首字节拆分，兼容中日韩文字。
-    for char in tostring(text or ""):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-        chars[#chars + 1] = char
-    end
-    return chars
-end
-
-local function is_density_whitespace(b)
-    return b == 32 or b == 9 or b == 10 or b == 11 or b == 12 or b == 13
-end
-
-local function density_trim_bounds(text)
-    local first, last = 1, #text
-    while first <= last and is_density_whitespace(string_byte(text, first)) do
-        first = first + 1
-    end
-    while last >= first and is_density_whitespace(string_byte(text, last)) do
-        last = last - 1
-    end
-    return first, last
-end
-
-local function density_char_count(text, first, last)
-    local count = 0
-    first, last = first or 1, last or #text
-    -- Count UTF-8 leading bytes directly instead of allocating a gmatch iterator
-    -- and rescanning a temporary trimmed string for every candidate.
-    for i = first, last do
-        local b = string_byte(text, i)
-        if b <= 127 or (b >= 194 and b <= 244) then
-            count = count + 1
-        end
-    end
-    return count
-end
-
-local function density_visual_cost(text, font_size, mode)
-    text = tostring(text or "")
-    local first, last = density_trim_bounds(text)
-    local count = density_char_count(text, first, last)
-    local width_cost = 0.7 + math.min(48, count) * 0.032
-    local font_scale = density_clamp((tonumber(font_size) or 25) / 25, 0.65, 1.75)
-    local mode_scale = (mode == "top" or mode == "bottom") and 1.3 or 1.0
-    return width_cost * font_scale * mode_scale
-end
-
-local DENSITY_SYMBOLS = {
-    ["。"] = true, ["，"] = true, ["、"] = true, ["！"] = true, ["？"] = true,
-    ["："] = true, ["；"] = true, ["……"] = true, ["…"] = true, ["—"] = true,
-    ["～"] = true, ["〜"] = true, ["·"] = true, ["「"] = true, ["」"] = true,
-    ["『"] = true, ["』"] = true, ["（"] = true, ["）"] = true, ["【"] = true,
-    ["】"] = true, ["《"] = true, ["》"] = true, ["〈"] = true, ["〉"] = true,
-    ["★"] = true, ["☆"] = true, ["❤"] = true, ["♥"] = true, ["♡"] = true,
-    ["♪"] = true, ["♫"] = true, ["→"] = true, ["←"] = true, ["↑"] = true,
-    ["↓"] = true, ["●"] = true, ["○"] = true, ["◎"] = true, ["※"] = true,
-}
-
-local density_information_cache = {}
-local density_information_keys = {}
-local density_information_cache_max = 10000
-local density_information_cache_next = 1
-
-local function cache_density_information_score(key, value)
-    local old_key = density_information_keys[density_information_cache_next]
-    if old_key ~= nil then
-        density_information_cache[old_key] = nil
-    end
-    density_information_keys[density_information_cache_next] = key
-    density_information_cache[key] = value
-    density_information_cache_next = (density_information_cache_next % density_information_cache_max) + 1
-    return value
-end
-
-local function density_information_score(text)
-    local raw_text = tostring(text or "")
-    local first, last = density_trim_bounds(raw_text)
-    local normalized = raw_text
-    if first > 1 or last < #raw_text then
-        normalized = raw_text:sub(first, last)
-    end
-    normalized = normalized:lower()
-    local cached = density_information_cache[normalized]
-    if cached ~= nil then return cached end
-
-    local original = density_chars(normalized)
-    if #original == 0 then
-        return cache_density_information_score(normalized, 0.2)
-    end
-
-    -- 将连续 3 个及以上相同字符压缩为最多 2 个，降低刷屏重复字符的优先级。
-    local compact, previous, run = {}, nil, 0
-    for _, char in ipairs(original) do
-        if char == previous then run = run + 1 else previous, run = char, 1 end
-        if run <= 2 then compact[#compact + 1] = char end
-    end
-
-    local unique = {}
-    local has_meaningful = false
-    for _, char in ipairs(compact) do
-        unique[char] = true
-        if not char:match("^[%p%s]+$") and not DENSITY_SYMBOLS[char] then
-            has_meaningful = true
-        end
-    end
-    local unique_count = 0
-    for _ in pairs(unique) do unique_count = unique_count + 1 end
-    local diversity = unique_count / math.max(1, #compact)
-    local variety = math.min(1, unique_count / 8)
-    local repeat_penalty = 1 - math.min(1, #compact / #original)
-    local symbol_penalty = has_meaningful and 0 or 0.15
-    local score = density_clamp(0.2 + diversity * 0.4 + variety * 0.35 - repeat_penalty * 0.3 - symbol_penalty, 0.05, 1)
-    return cache_density_information_score(normalized, score)
-end
-
-local function density_stable_unit_hash(text)
-    -- 稳定、无随机种子的 32 位滚动哈希；同一时间轴和弹幕内容会得到同一结果。
-    local hash = 5381
-    text = tostring(text or "")
-    for i = 1, #text do
-        hash = (hash * 33 + text:byte(i)) % 4294967296
-    end
-    return hash / 4294967296
-end
-
-local function density_mode(danmaku)
-    local kind = tonumber(danmaku and danmaku.type) or 1
-    if kind == 5 then return "top" end
-    if kind == 4 then return "bottom" end
-    return "rtl"
-end
-
-local function apply_smart_density(items, font_size, scroll_time, displayarea, row_spacing, resolution_y)
+local function apply_smart_density(
+    items, font_size, displayarea, row_spacing, resolution_x, resolution_y, get_cached_width
+)
     local density = density_clamp(tonumber(options.density) or 100, 0, 100)
     if density >= 100 or #items < 2 then return items end
 
+    local started_at = os.clock()
     local candidates = {}
+    local invalid_count = 0
+    local width_basis = math.max(1, tonumber(resolution_x) or 1920)
     for index, item in ipairs(items) do
         local danmaku = item.danmaku or item
         local time = tonumber(item.start_time) or tonumber(danmaku.time)
-        if time then
-            local text = item.clean_text or danmaku.text or ""
-            local mode = density_mode(danmaku)
+        local end_time = tonumber(item.end_time)
+        if time and end_time and end_time > time then
+            local clean_text = item.clean_text
+            if clean_text == nil then
+                clean_text = ch_convert_cached(decode_html_entities(tostring(danmaku.text or "")))
+                item.clean_text = clean_text
+            end
+            local render_text = item.render_text
+            if render_text == nil then
+                render_text = ass_escape(clean_text)
+                item.render_text = render_text
+            end
+            local width = (get_cached_width or danmaku_text_width)(render_text, font_size)
             candidates[#candidates + 1] = {
                 index = index,
                 time = time,
-                text = tostring(text),
-                mode = mode,
+                end_time = end_time,
+                kind = tonumber(danmaku.type) or 1,
                 protected = item.protected == true or danmaku.protected == true,
-                cost = density_visual_cost(text, font_size, mode),
+                cost = math.min(1, math.max(0, width / width_basis)),
             }
+        else
+            invalid_count = invalid_count + 1
         end
     end
     if #candidates < 2 then return items end
 
-    -- 预加载弹幕通常已经按时间排序；仅在实际发现逆序时才重新排序。
-    -- 省掉大列表上的冗余 O(n log n) 排序，直播批次乱序时仍保留正确性。
+    -- 输入通常已经按时间排序；仅在实际发现逆序时才重新排序。
     local candidates_sorted = true
     for i = 2, #candidates do
         local previous, current = candidates[i - 1], candidates[i]
@@ -601,41 +482,51 @@ local function apply_smart_density(items, font_size, scroll_time, displayarea, r
         end)
     end
 
-    local prefix = { [0] = 0 }
-    for i, candidate in ipairs(candidates) do
-        prefix[i] = prefix[i - 1] + candidate.cost
-    end
-
-    local half_window = math.max(0.75, (tonumber(scroll_time) or 15) / 2)
-    local capacity_ratio = danmaku_visible_row_ratio(resolution_y, font_size, row_spacing, displayarea)
-    local density_ratio = density / 100
-    local base_budget = (8 + math.pow(density_ratio, 1.4) * 42) * capacity_ratio
-    local budget = base_budget * (0.5 + 0.5 * density_ratio)
+    local visible_rows = danmaku_visible_row_count(resolution_y, font_size, row_spacing, displayarea)
+    local budget = visible_rows * density / 100
+    local active_load = 0
+    local peak_load = 0
     local dropped = {}
-    local left, right = 1, 1
+    local rolling_end, rolling_cost, rolling_head, rolling_tail = {}, {}, 1, 0
+    local fixed_end, fixed_cost, fixed_head, fixed_tail = {}, {}, 1, 0
+    local dropped_count = 0
 
-    for i, candidate in ipairs(candidates) do
-        while left < i and candidate.time - candidates[left].time > half_window do
-            left = left + 1
+    for _, candidate in ipairs(candidates) do
+        while rolling_head <= rolling_tail and rolling_end[rolling_head] <= candidate.time do
+            active_load = active_load - rolling_cost[rolling_head]
+            rolling_head = rolling_head + 1
         end
-        if right < i then right = i end
-        while right < #candidates and candidates[right + 1].time <= candidate.time + half_window do
-            right = right + 1
+        while fixed_head <= fixed_tail and fixed_end[fixed_head] <= candidate.time do
+            active_load = active_load - fixed_cost[fixed_head]
+            fixed_head = fixed_head + 1
         end
 
-        local local_load = prefix[right] - prefix[left - 1]
-        if not candidate.protected and local_load > budget then
-            local overload = local_load / math.max(0.001, budget) - 1
-            local pressure = 1 - math.exp(-1.05 * math.pow(overload, 1.25))
-            local priority = density_information_score(candidate.text)
-            local low_density_boost = 1 + 0.3 * math.pow(1 - density_ratio, 1.5)
-            local drop_chance = density_clamp(pressure * (1.08 - priority * 0.5) * low_density_boost, 0, 0.98)
-            local hash_key = string.format("%.0f|%s|%s|%d", math.floor(candidate.time * 1000 + 0.5), candidate.mode, candidate.text, candidate.index)
-            if density_stable_unit_hash(hash_key) < drop_chance then
-                dropped[candidate.index] = true
+        local accepted_load = active_load + candidate.cost
+        if not candidate.protected and accepted_load > budget then
+            dropped[candidate.index] = true
+            dropped_count = dropped_count + 1
+        else
+            active_load = accepted_load
+            if active_load > peak_load then peak_load = active_load end
+            if candidate.cost > 0 then
+                if candidate.kind >= 1 and candidate.kind <= 3 then
+                    rolling_tail = rolling_tail + 1
+                    rolling_end[rolling_tail] = candidate.end_time
+                    rolling_cost[rolling_tail] = candidate.cost
+                else
+                    fixed_tail = fixed_tail + 1
+                    fixed_end[fixed_tail] = candidate.end_time
+                    fixed_cost[fixed_tail] = candidate.cost
+                end
             end
         end
     end
+
+    msg.verbose(string.format(
+        "[danmaku density] input=%d kept=%d dropped=%d skipped=%d rows=%d density=%d budget=%.3f peak=%.3f (%.1f%%) time=%.4fs",
+        #items, #candidates - dropped_count, dropped_count, invalid_count, visible_rows, density,
+        budget, peak_load, budget > 0 and peak_load / budget * 100 or 0, os.clock() - started_at
+    ))
 
     if next(dropped) == nil then return items end
     local filtered = {}
@@ -1091,6 +982,7 @@ function convert_danmaku_to_ass_events(force)
     local row_spacing = tonumber(options.row_spacing) or 1.2
     local roll_array = DanmakuArray:new(res_x, layout_res_y, fontsize, row_spacing)
     local top_array = DanmakuArray:new(res_x, layout_res_y, fontsize, row_spacing)
+    local get_cached_danmaku_width = make_danmaku_width_cache(8192)
 
     -- 预处理弹幕，先计算时间段以便进行数量限制
     local pre_events = {}
@@ -1113,7 +1005,8 @@ function convert_danmaku_to_ass_events(force)
     end
 
     pre_events = apply_smart_density(
-        pre_events, fontsize, scrolltime, tonumber(options.displayarea) or 1.0, row_spacing, res_y
+        pre_events, fontsize, tonumber(options.displayarea) or 1.0, row_spacing,
+        res_x, res_y, get_cached_danmaku_width
     )
 
     if options.max_screen_danmaku > 0 then
@@ -1122,13 +1015,12 @@ function convert_danmaku_to_ass_events(force)
     profile_stage("density filtering and screen cap")
 
     local ass_events = {}
-    local get_cached_danmaku_width = make_danmaku_width_cache(8192)
     for _, ev in ipairs(pre_events) do
         local d = ev.danmaku
         local appear_time = ev.start_time
         local danmaku_type = d.type
-        local clean_text = ch_convert_cached(decode_html_entities(d.text))
-        local text = ass_escape(clean_text)
+        local clean_text = ev.clean_text or ch_convert_cached(decode_html_entities(d.text))
+        local text = ev.render_text or ass_escape(clean_text)
 
         -- 颜色从十进制转为 BGR Hex
         local color = math.max(0, math.min(d.color or 0xFFFFFF, 0xFFFFFF))
@@ -1213,28 +1105,35 @@ function build_live_ass_events(danmakus)
     local density_input = {}
     for _, d in ipairs(danmakus or {}) do
         if type(d.time) == "number" and type(d.text) == "string" and not is_blacklisted(d.text, black_patterns) then
-            density_input[#density_input + 1] = d
+            density_input[#density_input + 1] = {
+                orig_time = d.orig_time or d.time,
+                start_time = d.time,
+                end_time = d.time + scrolltime,
+                danmaku = d,
+            }
         end
     end
     density_input = apply_smart_density(
-        density_input, fontsize, scrolltime, tonumber(options.displayarea) or 1.0, row_spacing, res_y
+        density_input, fontsize, tonumber(options.displayarea) or 1.0, row_spacing,
+        res_x, res_y, get_cached_danmaku_width
     )
 
-    for _, d in ipairs(density_input) do
+    for _, density_event in ipairs(density_input) do
+        local d = density_event.danmaku
         if type(d.time) == "number" and type(d.text) == "string" then
-            local clean_text = ch_convert_cached(decode_html_entities(d.text))
-            local text = ass_escape(clean_text)
-                local color = math.max(0, math.min(d.color or 0xFFFFFF, 0xFFFFFF))
+            local clean_text = density_event.clean_text or ch_convert_cached(decode_html_entities(d.text))
+            local text = density_event.render_text or ass_escape(clean_text)
+            local color = math.max(0, math.min(d.color or 0xFFFFFF, 0xFFFFFF))
             local color_hex = string.format("%06X", color)
             local color_text = string.format("{\\c&H%s%s%s&}", color_hex:sub(5, 6), color_hex:sub(3, 4), color_hex:sub(1, 2))
             local text_length = get_cached_danmaku_width(text, fontsize)
             local x1, x2 = res_x + text_length / 2, -text_length / 2
-            local y = get_position_y(fontsize, d.time, text_length, res_x, scrolltime, roll_array)
+            local y = get_position_y(fontsize, density_event.start_time, text_length, res_x, scrolltime, roll_array)
             if y then
                 local event = {
-                    orig_time = d.orig_time or d.time,
-                    start_time = d.time,
-                    end_time = d.time + scrolltime,
+                    orig_time = density_event.orig_time,
+                    start_time = density_event.start_time,
+                    end_time = density_event.end_time,
                     delay = 0,
                     style = "R2L",
                     text = string.format("{\\move(%d,%d,%d,%d)}%s%s", x1, y, x2, y, color_text, text),
