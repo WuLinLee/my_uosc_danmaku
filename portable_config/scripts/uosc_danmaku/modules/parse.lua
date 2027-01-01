@@ -238,13 +238,10 @@ local function prepare_blacklist_entries(patterns)
     local entries = {}
     for _, pattern in ipairs(patterns) do
         local plain = is_plain_blacklist_pattern(pattern)
-        local valid = true
         if not plain then
-            valid = pcall(string.match, "", pattern)
+            plain = not pcall(string.match, "", pattern)
         end
-        if valid then
-            entries[#entries + 1] = {pattern = pattern, plain = plain}
-        end
+        entries[#entries + 1] = {pattern = pattern, plain = plain}
     end
     return entries
 end
@@ -372,6 +369,22 @@ local function ch_convert_cached(text)
     cache[text] = converted
 
     return converted
+end
+
+local function check_danmaku_blacklist(raw_text)
+    if options.blacklist_enabled == false then return false end
+    raw_text = tostring(raw_text or "")
+    local decoded_text = decode_html_entities(raw_text)
+    local visible_text = ch_convert_cached(decoded_text)
+    if is_blacklisted(visible_text, black_patterns) then return true, visible_text end
+    if decoded_text ~= visible_text and is_blacklisted(decoded_text, black_patterns) then
+        return true, visible_text
+    end
+    if raw_text ~= decoded_text and raw_text ~= visible_text
+        and is_blacklisted(raw_text, black_patterns) then
+        return true, visible_text
+    end
+    return false, visible_text
 end
 
 -- 限制每屏弹幕条数
@@ -925,7 +938,9 @@ function convert_danmaku_to_ass_events(force)
                     text = d.text,
                     source = url,
                 }
-                if not is_blacklisted(d.text, black_patterns) then
+                local blocked, clean_text = check_danmaku_blacklist(d.text)
+                if not blocked then
+                    entry.clean_text = clean_text
                     table.insert(list, entry)
                 end
             end
@@ -1120,13 +1135,17 @@ function build_live_ass_events(danmakus)
     local get_cached_danmaku_width = make_danmaku_width_cache(2048)
     local density_input = {}
     for _, d in ipairs(danmakus or {}) do
-        if type(d.time) == "number" and type(d.text) == "string" and not is_blacklisted(d.text, black_patterns) then
-            density_input[#density_input + 1] = {
-                orig_time = d.orig_time or d.time,
-                start_time = d.time,
-                end_time = d.time + scrolltime,
-                danmaku = d,
-            }
+        if type(d.time) == "number" and type(d.text) == "string" then
+            local blocked, clean_text = check_danmaku_blacklist(d.text)
+            if not blocked then
+                density_input[#density_input + 1] = {
+                    orig_time = d.orig_time or d.time,
+                    start_time = d.time,
+                    end_time = d.time + scrolltime,
+                    danmaku = d,
+                    clean_text = clean_text,
+                }
+            end
         end
     end
     density_input = apply_smart_density(
