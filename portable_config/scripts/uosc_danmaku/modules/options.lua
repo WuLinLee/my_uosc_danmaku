@@ -5,14 +5,14 @@ local opt = require("mp.options")
 DANMAKU_STYLE_DEFAULTS = {
     bold = true,
     fontname = "Microsoft YaHei",
-    fontsize = 55,
+    fontsize = 45,
     outline = 1,
     shadow = 0,
     scrolltime = 10,
     opacity = 0.7,
-    displayarea = 0.8,
-    density = 50,
-    row_spacing = 1.2,
+    displayarea = 0.25,
+    density = 20,
+    row_spacing = 1.0,
     balanced_lanes = true,
     merge_tolerance = -1,
     max_screen_danmaku = 0,
@@ -80,7 +80,7 @@ options = {
     displayarea = DANMAKU_STYLE_DEFAULTS.displayarea,
     -- 智能弹幕密度：0-100，100 表示不进行密度过滤
     density = DANMAKU_STYLE_DEFAULTS.density,
-    -- 弹幕轨道间距：字体大小的倍数，1.0 为原始行高，1.2 为额外约 20% 间距
+    -- 弹幕轨道间距：字体大小的倍数，默认 1.0 使用原始行高，增大可增加间距
     row_spacing = DANMAKU_STYLE_DEFAULTS.row_spacing,
     -- 是否优先使用上下空间更均匀的弹幕轨道分配
     balanced_lanes = DANMAKU_STYLE_DEFAULTS.balanced_lanes,
