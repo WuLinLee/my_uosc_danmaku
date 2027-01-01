@@ -738,11 +738,6 @@ local function style_hint(key)
     if key == "density" then return tostring(tonumber(options.density) or 100) .. " / 100" end
     if key == "row_spacing" then return string.format("%.1fx", tonumber(options.row_spacing) or 1.2) end
     if key == "balanced_lanes" then return options.balanced_lanes ~= false and "开启（均匀分布）" or "关闭（从上往下填充）" end
-    if key == "merge_tolerance" then
-        local value = tonumber(options.merge_tolerance) or -1
-        if value < 0 then return "关闭" end
-        return tostring(value) .. " 秒"
-    end
     if key == "max_screen_danmaku" then
         local value = tonumber(options.max_screen_danmaku) or 0
         return value == 0 and "不限制" or tostring(value) .. " 条"
@@ -797,8 +792,6 @@ local menu_items_config = {
         scope = { min = 1, max = 2 }, decimals = 1, footnote = "输入 1.0-2.0；1.2 约增加 20% 行间距" },
     balanced_lanes = { title = "均匀分布弹幕轨道", hint = style_hint("balanced_lanes"), original = options.balanced_lanes,
         toggle = true, footnote = "点击切换均匀分布或从上往下填充" },
-    merge_tolerance = { title = "重复弹幕合并间隔", hint = style_hint("merge_tolerance"), original = options.merge_tolerance,
-        scope = { min = -1, max = 30 }, decimals = 1, footnote = "默认 -1（关闭合并）；仅合并滚动弹幕（类型 1–3）。统一四档：2–3 条 1.0 倍/青绿；4–6 条 1.1 倍/鲜蓝；7–10 条 1.2 倍/金黄；11 条及以上 1.3 倍/橙红。不显示 xN" },
     max_screen_danmaku = { title = "同屏弹幕上限", hint = style_hint("max_screen_danmaku"), original = options.max_screen_danmaku,
         scope = { min = 0, max = 500 }, integer = true, footnote = "输入 0-500；0 表示不限制" },
     blacklist_enabled = { title = "屏蔽词过滤", hint = style_hint("blacklist_enabled"), original = options.blacklist_enabled,
@@ -808,7 +801,7 @@ local menu_items_config = {
 }
 local ordered_keys = {
     "fontname", "bold", "fontsize", "outline", "shadow", "scrolltime", "opacity", "displayarea", "live_fps_mode",
-    "density", "row_spacing", "balanced_lanes", "merge_tolerance", "max_screen_danmaku",
+    "density", "row_spacing", "balanced_lanes", "max_screen_danmaku",
     "blacklist_enabled", "blacklist_manager",
 }
 

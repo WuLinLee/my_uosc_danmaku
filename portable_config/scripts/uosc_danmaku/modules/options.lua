@@ -14,7 +14,6 @@ DANMAKU_STYLE_DEFAULTS = {
     density = 20,
     row_spacing = 1.0,
     balanced_lanes = true,
-    merge_tolerance = -1,
     max_screen_danmaku = 0,
     blacklist_enabled = true,
     live_fps_mode = "auto",
@@ -51,8 +50,6 @@ options = {
     style_path = "",
     -- 弹幕渲染方式：overlay 使用 OSD 叠层；ass 生成临时 ASS 字幕轨
     render_mode = "overlay",
-    -- 重复弹幕合并间隔由 DANMAKU_STYLE_DEFAULTS 统一提供
-    merge_tolerance = DANMAKU_STYLE_DEFAULTS.merge_tolerance,
     -- 指定弹幕关联历史记录文件的路径，支持绝对路径和相对路径
     history_path = "~~/danmaku-history.json",
     open_search_danmaku_menu_key = "Ctrl+d",

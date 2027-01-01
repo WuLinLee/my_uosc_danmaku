@@ -358,122 +358,6 @@ local function ch_convert_cached(text)
     return converted
 end
 
--- 合并重复弹幕的高亮颜色。单条弹幕保留原颜色；群体响应越大，高亮越醒目。
--- 这些值使用 RGB，后续 ASS 输出会统一转换为 BGR。
-local function duplicate_burst_color(count)
-    count = tonumber(count) or 1
-    if count >= 11 then return 0xFF5A36 end -- 11+: 橙红
-    if count >= 7 then return 0xFFCC33 end  -- 7-10: 金黄
-    if count >= 4 then return 0x29B6F6 end  -- 4-6: 鲜蓝
-    if count >= 2 then return 0x4DD0E1 end  -- 2-3: 青绿
-    return nil
-end
-
--- 合并重复弹幕
-local function merge_duplicate_danmaku(danmakus, threshold)
-    if not threshold or tonumber(threshold) < 0 then return danmakus end
-
-    local groups = {}
-    local untouched = {}
-
-    for _, d in ipairs(danmakus) do
-        local kind = tonumber(d.type)
-        if kind and kind >= 1 and kind <= 3 then
-            local tkey = tostring(d.type or "")
-            local text = d.text or ""
-
-            groups[text] = groups[text] or {}
-            groups[text][tkey] = groups[text][tkey] or {}
-            table.insert(groups[text][tkey], d)
-        else
-            -- Fixed top/bottom comments keep their native type, text, color and lane behavior.
-            table.insert(untouched, d)
-        end
-    end
-
-    local final_groups = {}
-
-    -- 颜色合并
-    for _, type_groups in pairs(groups) do
-        for _, list in pairs(type_groups) do
-            local color_groups = {}
-            -- 利用弹幕同色大量重复的特征，缓存 颜色值 -> color_groups 索引
-            local exact_color_cache = {}
-
-            for _, d in ipairs(list) do
-                local c = d.color or 16777215
-                local g_idx = exact_color_cache[c]
-
-                if g_idx then
-                    -- 命中缓存，直接插入
-                    table.insert(color_groups[g_idx], d)
-                else
-                    -- 未命中的颜色值，计算它是否落入已有代表颜色的 15 容差范围内
-                    local found = false
-                    for i, cg in ipairs(color_groups) do
-                        if color_dist(cg[1].color or 16777215, c) <= 15 then
-                            table.insert(cg, d)
-                            -- 将该颜色值缓存为这个代表颜色的索引，后续遇到完全相同的颜色值可以直接命中
-                            exact_color_cache[c] = i
-                            found = true
-                            break
-                        end
-                    end
-
-                    -- 超出容差范围的全新颜色代表，开辟新组
-                    if not found then
-                        table.insert(color_groups, {d})
-                        exact_color_cache[c] = #color_groups
-                    end
-                end
-            end
-
-            for _, cg in ipairs(color_groups) do
-                table.insert(final_groups, cg)
-            end
-        end
-    end
-
-    local merged = untouched
-    local abs = math.abs
-
-    for _, group in ipairs(final_groups) do
-        table.sort(group, function(a, b) return a.time < b.time end)
-
-        local i = 1
-        while i <= #group do
-            local base = group[i]
-            local count = 1
-            local j = i + 1
-
-            -- Anchor this burst to its first timestamp instead of chaining nearby
-            -- comments indefinitely. Every later member stays within threshold
-            -- of the group's first event.
-            while j <= #group and abs(group[j].time - base.time) <= threshold do
-                count = count + 1
-                j = j + 1
-            end
-
-            local danmaku = {
-                time = base.time,
-                type = base.type,
-                size = base.size,
-                color = base.color,
-                text = base.text,
-                source = base.source,
-                orig_time = base.orig_time,
-                merge_count = count > 1 and count or nil,
-            }
-
-            table.insert(merged, danmaku)
-            i = j
-        end
-    end
-
-    table.sort(merged, function(a, b) return a.time < b.time end)
-    return merged
-end
-
 -- 限制每屏弹幕条数
 local function limit_danmaku(danmakus, limit)
     if not limit or limit <= 0 then
@@ -1181,12 +1065,6 @@ function convert_danmaku_to_ass_events(force)
     end
     profile_stage("merge source timelines")
 
-    -- Repetition aggregation and the simultaneous-screen cap are independent controls.
-    -- Never silently replace the user's merge interval with scrolltime when the cap is enabled.
-    local merge_tolerance = tonumber(options.merge_tolerance) or 0
-    danmakus = merge_duplicate_danmaku(danmakus, merge_tolerance)
-    profile_stage("duplicate aggregation")
-
     if #danmakus == 0 then
         msg.verbose(string.format("[danmaku load] total before empty return: %.3fs", os.clock() - profile_start))
         if not force then
@@ -1250,28 +1128,10 @@ function convert_danmaku_to_ass_events(force)
         local appear_time = ev.start_time
         local danmaku_type = d.type
         local clean_text = ch_convert_cached(decode_html_entities(d.text))
-        local merge_count = tonumber(d.merge_count) or 1
-        local is_merged = merge_count > 1
-        local font_scale = 1.0
-        if merge_count >= 11 then
-            font_scale = 1.3
-        elseif merge_count >= 7 then
-            font_scale = 1.2
-        elseif merge_count >= 4 then
-            font_scale = 1.1
-        end
-        local event_fontsize = is_merged and math.max(1, math.floor(fontsize * font_scale + 0.5)) or fontsize
         local text = ass_escape(clean_text)
-        -- ASS 字幕模式直接使用内联字号；叠加层模式由 event.font_size 处理，避免双重放大。
-        -- Font family is supplied by render.lua's ASS Style/Overlay prefix.
-        -- ASS mode carries merged size inline; Overlay mode carries it in event.font_size.
-        local font_size_tag = (is_merged and options.render_mode == "ass")
-            and string.format("{\\fs%d}", event_fontsize) or ""
 
         -- 颜色从十进制转为 BGR Hex
         local color = math.max(0, math.min(d.color or 0xFFFFFF, 0xFFFFFF))
-        local burst_color = duplicate_burst_color(d.merge_count)
-        if burst_color then color = burst_color end
         local color_hex = string.format("%06X", color)
         local r = string.sub(color_hex, 1, 2)
         local g = string.sub(color_hex, 3, 4)
@@ -1284,7 +1144,7 @@ function convert_danmaku_to_ass_events(force)
         -- 滚动弹幕 (类型 1, 2, 3)
         if danmaku_type >= 1 and danmaku_type <= 3 then
             style = "R2L"
-            local text_length = get_cached_danmaku_width(text, event_fontsize)
+            local text_length = get_cached_danmaku_width(text, fontsize)
             local x1 = res_x + text_length / 2
             local x2 = -text_length / 2
             local y = get_position_y(fontsize, appear_time, text_length, res_x, scrolltime, roll_array)
@@ -1315,7 +1175,7 @@ function convert_danmaku_to_ass_events(force)
         end
 
         if style and effect then
-            text = effect .. color_text .. font_size_tag .. text
+            text = effect .. color_text .. text
             local event = {
                 orig_time = ev.orig_time,
                 start_time = ev.start_time,
@@ -1328,7 +1188,6 @@ function convert_danmaku_to_ass_events(force)
                 move = move,
                 layer = (style == "R2L") and 0 or 1,
                 source = d.source,
-                font_size = is_merged and event_fontsize or nil,
             }
             table.insert(ass_events, event)
         end

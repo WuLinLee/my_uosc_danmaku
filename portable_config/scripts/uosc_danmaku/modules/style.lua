@@ -87,7 +87,6 @@ local function valid_style_value(key, value)
         displayarea = { 0, 1 },
         density = { 0, 100 },
         row_spacing = { 1, 2 },
-        merge_tolerance = { -1, 30 },
         max_screen_danmaku = { 0, 500 },
     }
     local range = ranges[key]

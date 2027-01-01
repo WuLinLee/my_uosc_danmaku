@@ -369,9 +369,9 @@ function render(pos_arg)
     local opacity = tonumber(options.opacity)
     local alpha = string.format("%02X", (1 - (opacity or 0)) * 255)
 
-    local function make_overlay_ass_prefix(event_fontsize)
+    local function make_overlay_ass_prefix(size)
         return string.format("{\\rDefault\\fn%s\\fs%d\\c&HFFFFFF&\\alpha&H%s\\bord%s\\shad%s\\b%s\\q2}",
-            fontname, event_fontsize, alpha, options.outline, options.shadow, options.bold and "1" or "0")
+            fontname, size, alpha, options.outline, options.shadow, options.bold and "1" or "0")
     end
 
     local width, height = 1920, 1080
@@ -403,22 +403,8 @@ function render(pos_arg)
                 text = text:gsub(re_entity, "")
             end
 
-            -- Overlay 模式不读取 ASS 内联字号标签；合并弹幕字号由 event.font_size 单独传递。
-            -- ASS 模式的内联 \\fs 标签仅由 parse.lua 生成，避免 Overlay 再次放大。
-            local event_fontsize = tonumber(event.font_size)
-            if not event_fontsize or event_fontsize <= 0 then
-                event_fontsize = fontsize
-            else
-                -- parse.lua stores merged size relative to options.fontsize; apply
-                -- the same ultrawide adjustment used for the base Overlay font.
-                local merge_scale = event_fontsize / base_fontsize
-                event_fontsize = math.max(1, math.floor(fontsize * merge_scale + 0.5))
-            end
-
             -- 构建 ASS 字符串
-            local event_ass_prefix = event_fontsize == fontsize
-                and default_ass_prefix or make_overlay_ass_prefix(event_fontsize)
-            local ass_text = text and (event_ass_prefix .. text)
+            local ass_text = text and (default_ass_prefix .. text)
             if ass_text then
                 if event.layer == nil or tonumber(event.layer) == 0 then
                     table.insert(ass_events_low, ass_text)
