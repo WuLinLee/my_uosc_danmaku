@@ -734,8 +734,14 @@ local font_presets = {
 
 local function style_hint(key)
     if key == "fontname" then return tostring(options.fontname or "") end
+    if key == "chConvert" then
+        local mode = tonumber(options.chConvert) or 0
+        if mode == 1 then return "转简体" end
+        if mode == 2 then return "转繁体" end
+        return "不转换"
+    end
     if key == "bold" then return options.bold and "true" or "false" end
-    if key == "density" then return tostring(tonumber(options.density) or 100) .. " / 100" end
+    if key == "density" then return tostring(tonumber(options.density) or 50) .. " / 100" end
     if key == "row_spacing" then return string.format("%.1fx", tonumber(options.row_spacing) or 1.2) end
     if key == "balanced_lanes" then return options.balanced_lanes ~= false and "开启（均匀分布）" or "关闭（从上往下填充）" end
     if key == "max_screen_danmaku" then
@@ -770,6 +776,8 @@ end
 local menu_items_config = {
     fontname = { title = "字体", hint = style_hint("fontname"), original = options.fontname,
         choices = font_presets, footnote = "输入 1-6 选择预设，或输入字体名称；输入 y/cycle 切换下一个预设" },
+    chConvert = { title = "繁简转换", hint = style_hint("chConvert"), original = options.chConvert,
+        choices = {"0", "1", "2"}, footnote = "点击循环切换转简体、转繁体和不转换；输入 0/1/2 也可指定" },
     bold = { title = "粗体", hint = options.bold and "true" or "false", original = options.bold,
         choices = {"false", "true"}, footnote = "输入 true / false，也可输入 y 切换" },
     fontsize = { title = "大小", hint = options.fontsize, original = options.fontsize,
@@ -800,7 +808,7 @@ local menu_items_config = {
         footnote = "管理菜单维护的屏蔽词；每行一条 Lua pattern" },
 }
 local ordered_keys = {
-    "fontname", "bold", "fontsize", "outline", "shadow", "scrolltime", "opacity", "displayarea", "live_fps_mode",
+    "fontname", "chConvert", "bold", "fontsize", "outline", "shadow", "scrolltime", "opacity", "displayarea", "live_fps_mode",
     "density", "row_spacing", "balanced_lanes", "max_screen_danmaku",
     "blacklist_enabled", "blacklist_manager",
 }
@@ -840,6 +848,27 @@ local function set_boolean_setting(key, value)
     refresh_style_hints()
     refresh_style_setting()
     return true
+end
+
+local function set_ch_convert_value(value)
+    local normalized = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+    local mode
+    if normalized == "y" or normalized == "cycle" or normalized == "toggle" then
+        mode = ((tonumber(options.chConvert) or 0) % 3) + 1
+    else
+        mode = tonumber(normalized)
+    end
+    if not mode or mode ~= math.floor(mode) or mode < 0 or mode > 2 then return false end
+    options.chConvert = mode
+    refresh_style_hints()
+    refresh_style_setting()
+    return true
+end
+
+local function set_choice_setting(key, value)
+    if key == "live_fps_mode" then return set_live_fps_mode(value) end
+    if key == "chConvert" then return set_ch_convert_value(value) end
+    return false
 end
 
 local function set_fontname_value(value)
@@ -1719,14 +1748,14 @@ mp.register_script_message("setup-danmaku-style", function(query, text)
         elseif key == "bold" then
             set_bold_value("toggle")
             open_style_menu(key, "refresh")
-        elseif key == "live_fps_mode" then
-            local choices = menu_items_config.live_fps_mode.choices
-            local current = tostring(options.live_fps_mode)
+        elseif menu_items_config[key] and menu_items_config[key].choices then
+            local choices = menu_items_config[key].choices
+            local current = tostring(options[key])
             local next_index = 1
             for index, mode in ipairs(choices) do
                 if mode == current then next_index = index % #choices + 1; break end
             end
-            set_live_fps_mode(choices[next_index])
+            set_choice_setting(key, choices[next_index])
             refresh_style_hints()
             open_style_menu(key, "refresh")
         elseif menu_items_config[key] and menu_items_config[key].toggle then
@@ -1765,7 +1794,7 @@ mp.register_script_message("setup-danmaku-style", function(query, text)
         for _, choice in ipairs(config.choices) do
             if choice == normalized then found = true; break end
         end
-        if found and set_live_fps_mode(normalized) then
+        if found and set_choice_setting(key, normalized) then
             refresh_style_hints()
             open_style_menu(key, "refresh")
         else

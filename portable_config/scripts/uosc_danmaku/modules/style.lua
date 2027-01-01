@@ -79,6 +79,7 @@ local function valid_style_value(key, value)
         return false
     end
     local ranges = {
+        chConvert = { 0, 2 },
         fontsize = { 1, 500 },
         outline = { 0, 20 },
         shadow = { 0, 20 },
@@ -93,7 +94,8 @@ local function valid_style_value(key, value)
     if not range or value < range[1] or value > range[2] then
         return false
     end
-    if (key == "density" or key == "max_screen_danmaku") and value ~= math.floor(value) then
+    if (key == "chConvert" or key == "density" or key == "max_screen_danmaku")
+        and value ~= math.floor(value) then
         return false
     end
     return true

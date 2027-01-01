@@ -326,34 +326,50 @@ local function convert(text, dict)
     end)
 end
 
-local function ch_convert(str)
-    if options.chConvert == 1 then
+local function ch_convert_mode()
+    local mode = tonumber(options.chConvert)
+    if mode == 1 or mode == 2 then return mode end
+    return 0
+end
+
+local function ch_convert(str, mode)
+    mode = mode or ch_convert_mode()
+    if mode == 1 then
         return convert(str, t2s)
-    elseif options.chConvert == 2 then
+    elseif mode == 2 then
         return convert(str, s2t)
     end
     return str
 end
 
-local ch_convert_cache = {}
--- 固定容量的环形 FIFO。不要 table.remove(keys, 1)：超过容量后每次前删都会搬移数千个元素。
-local ch_cache_keys = {}
+-- 固定的环形 FIFO 按转换模式分开，避免运行时切换后命中旧模式结果。
 local ch_cache_max = 5000
-local ch_cache_next = 1
+local ch_convert_caches, ch_cache_keys, ch_cache_next = {}, {}, {}
+for mode = 0, 2 do
+    ch_convert_caches[mode] = {}
+    ch_cache_keys[mode] = {}
+    ch_cache_next[mode] = 1
+end
 
 local function ch_convert_cached(text)
     if type(text) ~= "string" or text == "" then return text end
-    local cached = ch_convert_cache[text]
+    local mode = ch_convert_mode()
+    if mode == 0 then return text end
+
+    local cache = ch_convert_caches[mode]
+    local cached = cache[text]
     if cached ~= nil then return cached end
 
-    local converted = ch_convert(text)
-    local old_key = ch_cache_keys[ch_cache_next]
+    local converted = ch_convert(text, mode)
+    local keys = ch_cache_keys[mode]
+    local next_index = ch_cache_next[mode]
+    local old_key = keys[next_index]
     if old_key ~= nil then
-        ch_convert_cache[old_key] = nil
+        cache[old_key] = nil
     end
-    ch_cache_keys[ch_cache_next] = text
-    ch_cache_next = (ch_cache_next % ch_cache_max) + 1
-    ch_convert_cache[text] = converted
+    keys[next_index] = text
+    ch_cache_next[mode] = (next_index % ch_cache_max) + 1
+    cache[text] = converted
 
     return converted
 end

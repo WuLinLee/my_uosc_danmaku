@@ -5,13 +5,14 @@ local opt = require("mp.options")
 DANMAKU_STYLE_DEFAULTS = {
     bold = true,
     fontname = "Microsoft YaHei",
+    chConvert = 1,
     fontsize = 45,
     outline = 1,
     shadow = 0,
     scrolltime = 10,
     opacity = 0.7,
     displayarea = 0.25,
-    density = 20,
+    density = 50,
     row_spacing = 1.0,
     balanced_lanes = true,
     max_screen_danmaku = 0,
@@ -55,7 +56,7 @@ options = {
     open_search_danmaku_menu_key = "Ctrl+d",
     show_danmaku_keyboard_key = "j",
     -- 中文简繁转换。0-不转换，1-转换为简体，2-转换为繁体
-    chConvert = 0,
+    chConvert = DANMAKU_STYLE_DEFAULTS.chConvert,
     --滚动弹幕的显示时间
     scrolltime = DANMAKU_STYLE_DEFAULTS.scrolltime,
     --固定弹幕的显示时间
