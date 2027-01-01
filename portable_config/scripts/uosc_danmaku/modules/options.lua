@@ -16,7 +16,6 @@ DANMAKU_STYLE_DEFAULTS = {
     balanced_lanes = true,
     merge_tolerance = -1,
     max_screen_danmaku = 0,
-    merge_without_style = false,
     blacklist_enabled = true,
     live_fps_mode = "auto",
 }
@@ -54,8 +53,6 @@ options = {
     render_mode = "overlay",
     -- 重复弹幕合并间隔由 DANMAKU_STYLE_DEFAULTS 统一提供
     merge_tolerance = DANMAKU_STYLE_DEFAULTS.merge_tolerance,
-    -- 合并重复弹幕时是否强制合并类型和颜色不同的弹幕。默认值: false，表示仅合并类型和颜色相同的弹幕
-    merge_without_style = DANMAKU_STYLE_DEFAULTS.merge_without_style,
     -- 指定弹幕关联历史记录文件的路径，支持绝对路径和相对路径
     history_path = "~~/danmaku-history.json",
     open_search_danmaku_menu_key = "Ctrl+d",

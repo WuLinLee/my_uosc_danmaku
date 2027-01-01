@@ -66,7 +66,7 @@ local function is_valid_fontname(value)
 end
 
 local function valid_style_value(key, value)
-    if key == "bold" or key == "merge_without_style" or key == "blacklist_enabled" or key == "balanced_lanes" then
+    if key == "bold" or key == "blacklist_enabled" or key == "balanced_lanes" then
         return type(value) == "boolean"
     end
     if key == "fontname" then
@@ -104,7 +104,7 @@ local function normalized_style_value(key, value)
     if key == "bold" then return value == true end
     if key == "fontname" then return value:match("^%s*(.-)%s*$") end
     if key == "live_fps_mode"
-        or key == "merge_without_style" or key == "blacklist_enabled" or key == "balanced_lanes" then
+        or key == "blacklist_enabled" or key == "balanced_lanes" then
         return value
     end
     return tonumber(value)

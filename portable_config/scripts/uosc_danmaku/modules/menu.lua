@@ -747,7 +747,6 @@ local function style_hint(key)
         local value = tonumber(options.max_screen_danmaku) or 0
         return value == 0 and "不限制" or tostring(value) .. " 条"
     end
-    if key == "merge_without_style" then return options.merge_without_style and "开启" or "关闭" end
     if key == "blacklist_enabled" then return options.blacklist_enabled ~= false and "开启" or "关闭" end
     if key == "blacklist_manager" then
         local entries = read_managed_blacklist and read_managed_blacklist() or {}
@@ -802,8 +801,6 @@ local menu_items_config = {
         scope = { min = -1, max = 30 }, decimals = 1, footnote = "默认 -1（关闭合并）；仅合并滚动弹幕（类型 1–3）。统一四档：2–3 条 1.0 倍/青绿；4–6 条 1.1 倍/鲜蓝；7–10 条 1.2 倍/金黄；11 条及以上 1.3 倍/橙红。不显示 xN" },
     max_screen_danmaku = { title = "同屏弹幕上限", hint = style_hint("max_screen_danmaku"), original = options.max_screen_danmaku,
         scope = { min = 0, max = 500 }, integer = true, footnote = "输入 0-500；0 表示不限制" },
-    merge_without_style = { title = "跨颜色/类型合并重复弹幕", hint = style_hint("merge_without_style"), original = options.merge_without_style,
-        toggle = true, footnote = "开启后，相同文字即使颜色或类型不同也可合并" },
     blacklist_enabled = { title = "屏蔽词过滤", hint = style_hint("blacklist_enabled"), original = options.blacklist_enabled,
         toggle = true, footnote = "启用或暂停屏蔽词规则" },
     blacklist_manager = { title = "管理屏蔽词规则", hint = "打开规则管理", original = nil,
@@ -812,7 +809,7 @@ local menu_items_config = {
 local ordered_keys = {
     "fontname", "bold", "fontsize", "outline", "shadow", "scrolltime", "opacity", "displayarea", "live_fps_mode",
     "density", "row_spacing", "balanced_lanes", "merge_tolerance", "max_screen_danmaku",
-    "merge_without_style", "blacklist_enabled", "blacklist_manager",
+    "blacklist_enabled", "blacklist_manager",
 }
 
 local function refresh_style_hints()
@@ -836,7 +833,7 @@ local function set_bold_value(value)
 end
 
 local function set_boolean_setting(key, value)
-    if key ~= "balanced_lanes" and key ~= "merge_without_style" and key ~= "blacklist_enabled" then return false end
+    if key ~= "balanced_lanes" and key ~= "blacklist_enabled" then return false end
     local normalized = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
     if normalized == "y" or normalized == "toggle" then
         options[key] = not options[key]

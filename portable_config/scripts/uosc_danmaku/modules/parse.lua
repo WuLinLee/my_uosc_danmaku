@@ -379,7 +379,7 @@ local function merge_duplicate_danmaku(danmakus, threshold)
     for _, d in ipairs(danmakus) do
         local kind = tonumber(d.type)
         if kind and kind >= 1 and kind <= 3 then
-            local tkey = options.merge_without_style and "any" or tostring(d.type or "")
+            local tkey = tostring(d.type or "")
             local text = d.text or ""
 
             groups[text] = groups[text] or {}
@@ -396,44 +396,40 @@ local function merge_duplicate_danmaku(danmakus, threshold)
     -- 颜色合并
     for _, type_groups in pairs(groups) do
         for _, list in pairs(type_groups) do
-            if options.merge_without_style then
-                table.insert(final_groups, list)
-            else
-                local color_groups = {}
-                -- 利用弹幕同色大量重复的特征，缓存 颜色值 -> color_groups 索引
-                local exact_color_cache = {}
+            local color_groups = {}
+            -- 利用弹幕同色大量重复的特征，缓存 颜色值 -> color_groups 索引
+            local exact_color_cache = {}
 
-                for _, d in ipairs(list) do
-                    local c = d.color or 16777215
-                    local g_idx = exact_color_cache[c]
+            for _, d in ipairs(list) do
+                local c = d.color or 16777215
+                local g_idx = exact_color_cache[c]
 
-                    if g_idx then
-                        -- 命中缓存，直接插入
-                        table.insert(color_groups[g_idx], d)
-                    else
-                        -- 未命中的颜色值，计算它是否落入已有代表颜色的 15 容差范围内
-                        local found = false
-                        for i, cg in ipairs(color_groups) do
-                            if color_dist(cg[1].color or 16777215, c) <= 15 then
-                                table.insert(cg, d)
-                                -- 将该颜色值缓存为这个代表颜色的索引，后续遇到完全相同的颜色值可以直接命中
-                                exact_color_cache[c] = i
-                                found = true
-                                break
-                            end
-                        end
-
-                        -- 超出容差范围的全新颜色代表，开辟新组
-                        if not found then
-                            table.insert(color_groups, {d})
-                            exact_color_cache[c] = #color_groups
+                if g_idx then
+                    -- 命中缓存，直接插入
+                    table.insert(color_groups[g_idx], d)
+                else
+                    -- 未命中的颜色值，计算它是否落入已有代表颜色的 15 容差范围内
+                    local found = false
+                    for i, cg in ipairs(color_groups) do
+                        if color_dist(cg[1].color or 16777215, c) <= 15 then
+                            table.insert(cg, d)
+                            -- 将该颜色值缓存为这个代表颜色的索引，后续遇到完全相同的颜色值可以直接命中
+                            exact_color_cache[c] = i
+                            found = true
+                            break
                         end
                     end
+
+                    -- 超出容差范围的全新颜色代表，开辟新组
+                    if not found then
+                        table.insert(color_groups, {d})
+                        exact_color_cache[c] = #color_groups
+                    end
                 end
-                
-                for _, cg in ipairs(color_groups) do
-                    table.insert(final_groups, cg)
-                end
+            end
+
+            for _, cg in ipairs(color_groups) do
+                table.insert(final_groups, cg)
             end
         end
     end
